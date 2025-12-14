@@ -1,0 +1,158 @@
+version: "3"
+
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "8003:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - apache
+      - cartos
+      - mock-bank
+    restart: unless-stopped
+
+  # Init container to run migrations and seeds before apache starts
+  init:
+    build: ./approvepay
+    env_file: .env-dev
+    volumes:
+      - ./.env-local:/var/www/html/approvepay/.env:ro
+    depends_on:
+      - db
+      - redis
+    command: >
+      sh -c "
+        echo 'Waiting for database to be ready...' &&
+        sleep 5 &&
+        echo 'Running migrations...' &&
+        php artisan migrate --force &&
+        echo 'Running seeds...' &&
+        php artisan db:seed --force || true &&
+        echo 'Init complete!'
+      "
+    restart: "no"
+
+  apache:
+    build: ./approvepay
+    labels:
+      filebeat.json_logs: "true"
+      deployment: blue
+    env_file: .env-dev
+    volumes:
+      - ./.env-local:/var/www/html/approvepay/.env:ro
+    environment:
+      - APACHE_RUN_USER=www-data
+      - APACHE_RUN_GROUP=www-data
+      - BANK_INTEGRATION_BASE_URL=http://mock-bank:4000
+      - CARTOS_BASE_URL=http://cartos:3000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      init:
+        condition: service_completed_successfully
+
+  apache-green:
+    profiles:
+      - test
+    labels:
+      filebeat.json_logs: "true"
+      deployment: green
+    build: ./approvepay
+    env_file: .env-green
+    ports:
+      - "8100:8080"
+    depends_on:
+      - redis
+      - cartos
+      - db
+
+  cartos:
+    build: ./integracao-cartos
+    labels:
+      filebeat.json_logs: "true"
+      deployment: blue
+    ports:
+      - "3010:3000"
+    env_file: .env-cartos
+    volumes:
+      - ./certificates/:/app/src/assets
+    restart: unless-stopped
+    depends_on:
+      - mock-bank
+
+  cartos-green:
+    profiles:
+      - test
+    labels:
+      filebeat.json_logs: "true"
+      deployment: green
+    build: ./integracao-cartos
+    ports:
+      - "3001:3000"
+    env_file: .env-cartos
+    volumes:
+      - ./certificates/:/app/src/assets
+    restart: unless-stopped
+
+  frontend:
+    build: ./approvepay-front
+    labels:
+      filebeat.json_logs: "true"
+      deployment: blue
+    ports:
+      - "3000:80"
+    volumes:
+      - ./.env-front:/var/www/html/approvepay/.env:ro
+    restart: unless-stopped
+    depends_on:
+      - apache
+      - db
+      - redis
+
+  redis:
+    image: redis
+
+  redis-green:
+    image: redis
+
+  db:
+    image: postgres:13
+    ports:
+      - 5433:5432
+    environment:
+      POSTGRES_DB: approvepay
+      POSTGRES_USER: approve_dev
+      POSTGRES_PASSWORD: approve_pass
+
+  redis-commander:
+    profiles:
+      - dev
+    container_name: redis-commander
+    hostname: redis-commander
+    image: rediscommander/redis-commander:latest
+    restart: always
+    environment:
+      - REDIS_HOSTS=local:redis:6379
+    ports:
+      - "8081:8081"
+
+  mock-bank:
+    build:
+      context: ./mock-bank
+      dockerfile: Dockerfile
+      target: prod
+    command: ["node", "dist/index.js"]
+    environment:
+      - PORT=4000
+      - APPROVEPAY_WEBHOOK=http://apache/approvepay/public/api/mockbankhook
+    restart: unless-stopped
+
+volumes:
+  db_data:
+  laravel-storage:
+
+networks:
+  default:
+    driver: bridge

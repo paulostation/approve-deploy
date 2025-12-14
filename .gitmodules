@@ -1,0 +1,12 @@
+[submodule "approvepay"]
+	path = approvepay
+	url = git@github.com:paulostation/approvepay.git
+[submodule "integracao-cartos"]
+	path = integracao-cartos
+	url = git@github.com:paulostation/integracao-cartos.git
+[submodule "mock-bank"]
+	path = mock-bank
+	url = git@github.com:paulostation/mock-bank.git
+[submodule "approvepay-front"]
+	path = approvepay-front
+	url = git@github.com:paulostation/approvepay-front.git

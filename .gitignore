@@ -1,0 +1,28 @@
+# Environment files
+.env
+.env-dev
+.env-local
+.env-green
+.env-cartos
+.env-front
+.env.*
+!.env*.example
+
+# Certificates
+certificates/
+
+# Docker
+docker-compose.override.yml
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
